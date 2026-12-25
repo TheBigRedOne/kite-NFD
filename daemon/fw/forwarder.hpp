@@ -32,6 +32,7 @@
 #include "common/config-file.hpp"
 #include "face/face-endpoint.hpp"
 #include "table/fib.hpp"
+#include "table/tib.hpp"
 #include "table/pit.hpp"
 #include "table/cs.hpp"
 #include "table/measurements.hpp"
@@ -90,6 +91,12 @@ public:
   getFib() noexcept
   {
     return m_fib;
+  }
+
+  Tib&
+  getTib() noexcept
+  {
+    return m_tib;
   }
 
   Pit&
@@ -257,6 +264,7 @@ private:
 
   NameTree           m_nameTree;
   Fib                m_fib;
+  Tib                m_tib;
   Pit                m_pit;
   Cs                 m_cs;
   Measurements       m_measurements;

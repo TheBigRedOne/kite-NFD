@@ -28,6 +28,7 @@
 
 #include "name-tree.hpp"
 #include "fib.hpp"
+#include "tib.hpp"
 #include "pit.hpp"
 
 namespace nfd {
@@ -35,17 +36,18 @@ namespace nfd {
 /** \brief Cleanup tables when a face is destroyed.
  *
  *  This function enumerates the NameTree, calls Fib::removeNextHop() for each FIB entry,
+ *  cancels TIB next-hop timers and calls Tib::removeNextHop() for each TIB entry,
  *  calls Pit::deleteInOutRecords() for each PIT entry, and finally
  *  deletes any name tree entries that have become empty.
  *
- *  \note It's a design choice to let Fib and Pit classes decide what to do with each entry.
+ *  \note It's a design choice to let Fib, Tib and Pit classes decide what to do with each entry.
  *        This function is only responsible for implementing the enumeration procedure.
- *        The benefit of having this function instead of doing the enumeration in Fib and Pit
- *        classes is to perform both FIB and PIT cleanups in one pass of NameTree enumeration,
+ *        The benefit of having this function instead of doing the enumeration in Fib, Tib and Pit
+ *        classes is to perform FIB, TIB and PIT cleanups in one pass of NameTree enumeration,
  *        so as to reduce performance overhead.
  */
 void
-cleanupOnFaceRemoval(NameTree& nt, Fib& fib, Pit& pit, const Face& face);
+cleanupOnFaceRemoval(NameTree& nt, Fib& fib, Tib& tib, Pit& pit, const Face& face);
 
 } // namespace nfd
 

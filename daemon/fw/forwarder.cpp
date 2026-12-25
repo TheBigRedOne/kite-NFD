@@ -54,6 +54,7 @@ Forwarder::Forwarder(FaceTable& faceTable)
   : m_faceTable(faceTable)
   , m_unsolicitedDataPolicy(make_unique<fw::DefaultUnsolicitedDataPolicy>())
   , m_fib(m_nameTree)
+  , m_tib(m_nameTree)
   , m_pit(m_nameTree)
   , m_measurements(m_nameTree)
   , m_strategyChoice(*this)
@@ -78,7 +79,7 @@ Forwarder::Forwarder(FaceTable& faceTable)
   });
 
   m_faceTable.beforeRemove.connect([this] (const Face& face) {
-    cleanupOnFaceRemoval(m_nameTree, m_fib, m_pit, face);
+    cleanupOnFaceRemoval(m_nameTree, m_fib, m_tib, m_pit, face);
   });
 
   m_fib.afterNewNextHop.connect([this] (const Name& prefix, const fib::NextHop& nextHop) {

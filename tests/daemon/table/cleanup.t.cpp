@@ -24,6 +24,7 @@
  */
 
 #include "table/cleanup.hpp"
+#include "table/tib.hpp"
 #include "fw/forwarder.hpp"
 
 #include "tests/test-common.hpp"
@@ -41,6 +42,7 @@ BOOST_AUTO_TEST_CASE(Basic)
 {
   NameTree nameTree(16);
   Fib fib(nameTree);
+  Tib tib(nameTree);
   Pit pit(nameTree);
   shared_ptr<Face> face1 = make_shared<DummyFace>();
 
@@ -62,7 +64,7 @@ BOOST_AUTO_TEST_CASE(Basic)
   BOOST_CHECK_EQUAL(fib.size(), 300);
   BOOST_CHECK_EQUAL(pit.size(), 300);
 
-  cleanupOnFaceRemoval(nameTree, fib, pit, *face1);
+  cleanupOnFaceRemoval(nameTree, fib, tib, pit, *face1);
   BOOST_CHECK_EQUAL(fib.size(), 0);
   BOOST_CHECK_EQUAL(pit.size(), 300);
   for (const pit::Entry& pitEntry : pit) {

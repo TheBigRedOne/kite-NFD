@@ -107,6 +107,13 @@ public: // mutation
   Entry&
   lookup(const fib::Entry& fibEntry);
 
+  /** \brief Equivalent to `lookup(tibEntry.getPrefix())`
+   *  \param tibEntry a TIB entry attached to this name tree, or \c Tib::s_emptyEntry
+   *  \note This overload is more efficient than `lookup(const Name&)` in common cases.
+   */
+  Entry&
+  lookup(const tib::Entry& tibEntry);
+
   /** \brief Equivalent to `lookup(pitEntry.getName(), std::min(pitEntry.getName().size(), getMaxDepth()))`
    *  \param pitEntry a PIT entry attached to this name tree
    *  \note This overload is more efficient than `lookup(const Name&)` in common cases.
@@ -166,7 +173,7 @@ public: // matching
                          const EntrySelector& entrySelector = AnyEntry()) const;
 
   /** \brief Equivalent to `findLongestPrefixMatch(getEntry(tableEntry)->getName(), entrySelector)`
-   *  \tparam EntryT \c fib::Entry or \c measurements::Entry or \c strategy_choice::Entry
+   *  \tparam EntryT \c fib::Entry or \c tib::Entry or \c measurements::Entry or \c strategy_choice::Entry
    *  \note This overload is more efficient than
    *        `findLongestPrefixMatch(const Name&, const EntrySelector&)` in common cases.
    *  \warning Undefined behavior may occur if \p tableEntry is not attached to this name tree.
