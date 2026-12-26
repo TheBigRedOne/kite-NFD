@@ -90,14 +90,14 @@ protected:
   }
 
   void
-  forwardPending(Face& consumer, const Interest& interest)
+  forwardPending(DummyFace& consumer, const Interest& interest)
   {
     consumer.receiveInterest(interest);
     this->advanceClocks(10_ms, 50_ms);
   }
 
   void
-  acceptTrace(Face& producer, Face& rv, uint64_t seq)
+  acceptTrace(DummyFace& producer, DummyFace& rv, uint64_t seq)
   {
     auto request = makeKiteRequest(seq);
     producer.receiveInterest(*request);
