@@ -54,10 +54,11 @@ makeKiteRequest(uint64_t seq, time::milliseconds lifetime = ndn::DEFAULT_INTERES
 }
 
 static shared_ptr<Data>
-makeKiteAck(const Name& name)
+makeKiteAck(const Name& name, time::milliseconds freshness = 0_ms)
 {
   auto data = make_shared<Data>(name);
   data->setContentType(tlv::ContentType_KiteAck);
+  data->setFreshnessPeriod(freshness);
   return signData(data);
 }
 
@@ -242,16 +243,60 @@ BOOST_AUTO_TEST_CASE(TraceAckIsNotCachedAndCannotCsHit)
   BOOST_CHECK_EQUAL(cs.size(), 0);
 }
 
-BOOST_AUTO_TEST_CASE(UnsolicitedTraceAckIsNotCached)
+BOOST_AUTO_TEST_CASE(UnsolicitedTraceAckFollowsPolicy)
 {
   auto rv = addFace();
-  forwarder.setUnsolicitedDataPolicy(make_unique<fw::AdmitAllUnsolicitedDataPolicy>());
+  auto dropData = makeKiteAck(makeKiteTraceName(1), 1_s);
 
-  rv->receiveData(*makeKiteAck(makeKiteTraceName(1)));
+  rv->receiveData(*dropData);
   this->advanceClocks(10_ms, 50_ms);
-
   BOOST_CHECK_EQUAL(cs.size(), 0);
   BOOST_CHECK_EQUAL(tib.size(), 0);
+
+  forwarder.setUnsolicitedDataPolicy(make_unique<fw::AdmitAllUnsolicitedDataPolicy>());
+  auto cacheData = makeKiteAck(makeKiteTraceName(2), 1_s);
+  rv->receiveData(*cacheData);
+  this->advanceClocks(10_ms, 50_ms);
+
+  BOOST_CHECK_EQUAL(cs.size(), 1);
+  bool found = false;
+  cs.find(Interest(cacheData->getName()),
+          [&] (const Interest&, const Data&) { found = true; },
+          [&] (const Interest&) { found = false; });
+  this->advanceClocks(1_ms);
+  BOOST_CHECK(found);
+  BOOST_CHECK_EQUAL(tib.size(), 0);
+}
+
+BOOST_AUTO_TEST_CASE(NonTraceNameWithKiteAckContentTypeIsNotTrace)
+{
+  auto consumer = addFace();
+  auto producer = addFace();
+
+  fib::Entry* entry = fib.insert("/A").first;
+  fib.addOrUpdateNextHop(*entry, *producer, 0);
+
+  auto interest = makeInterest("/A/file");
+  consumer->receiveInterest(*interest);
+  this->advanceClocks(10_ms, 50_ms);
+  BOOST_REQUIRE_EQUAL(producer->sentInterests.size(), 1);
+
+  auto data = make_shared<Data>("/A/file");
+  data->setContentType(tlv::ContentType_KiteAck);
+  data->setFreshnessPeriod(1_s);
+  signData(*data);
+  producer->receiveData(*data);
+  this->advanceClocks(10_ms, 50_ms);
+
+  BOOST_CHECK_EQUAL(consumer->sentData.size(), 1);
+  BOOST_CHECK_EQUAL(cs.size(), 1);
+  BOOST_CHECK_EQUAL(tib.size(), 0);
+
+  auto interest2 = makeInterest("/A/file", false, std::nullopt, 7);
+  consumer->receiveInterest(*interest2);
+  this->advanceClocks(10_ms, 50_ms);
+  BOOST_CHECK_EQUAL(forwarder.getCounters().nCsHits, 1);
+  BOOST_CHECK_EQUAL(consumer->sentData.size(), 2);
 }
 
 BOOST_AUTO_TEST_CASE(OrdinaryDataAndBestRouteUnaffected)

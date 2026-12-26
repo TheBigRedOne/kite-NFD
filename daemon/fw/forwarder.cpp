@@ -33,7 +33,6 @@
 #include "common/logger.hpp"
 #include "table/cleanup.hpp"
 
-#include <ndn-cxx/encoding/tlv.hpp>
 #include <ndn-cxx/lp/pit-token.hpp>
 #include <ndn-cxx/lp/tags.hpp>
 
@@ -320,8 +319,7 @@ Forwarder::onIncomingData(const Data& data, const FaceEndpoint& ingress)
     return;
   }
 
-  bool isTrace = fw::judgeNameIsTrace(data.getName()) ||
-                 data.getContentType() == tlv::ContentType_KiteAck;
+  bool isTrace = fw::judgeNameIsTrace(data.getName());
 
   // Trace Data must not enter the Content Store, otherwise a later Trace
   // Request could be satisfied by a CS hit without installing TIB state.
@@ -416,12 +414,8 @@ Forwarder::onDataUnsolicited(const Data& data, const FaceEndpoint& ingress)
   NFD_LOG_DEBUG("onDataUnsolicited in=" << ingress << " data=" << data.getName()
                 << " decision=" << decision);
   if (decision == fw::UnsolicitedDataDecision::CACHE) {
-    bool isTrace = fw::judgeNameIsTrace(data.getName()) ||
-                   data.getContentType() == tlv::ContentType_KiteAck;
-    if (!isTrace) {
-      // CS insert
-      m_cs.insert(data, true);
-    }
+    // CS insert
+    m_cs.insert(data, true);
   }
 }
 
@@ -592,8 +586,7 @@ Forwarder::setExpiryTimer(const shared_ptr<pit::Entry>& pitEntry, time::millisec
 void
 Forwarder::updateTib(Face& inFace, const Data& data, const Interest& interest)
 {
-  BOOST_ASSERT(fw::judgeNameIsTrace(data.getName()) ||
-               data.getContentType() == tlv::ContentType_KiteAck);
+  BOOST_ASSERT(fw::judgeNameIsTrace(data.getName()));
   NFD_LOG_INFO("forwarder: updating TIB, data=" << data.getName());
 
   auto seq = fw::extractSeqFromTrace(data.getName());
