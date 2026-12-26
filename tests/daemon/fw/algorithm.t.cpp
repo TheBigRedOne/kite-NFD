@@ -29,6 +29,8 @@
 #include "tests/daemon/global-io-fixture.hpp"
 #include "tests/daemon/face/dummy-face.hpp"
 
+#include <ndn-cxx/kite/kite-common.hpp>
+
 namespace nfd::tests {
 
 using namespace nfd::fw;
@@ -201,6 +203,30 @@ BOOST_FIXTURE_TEST_CASE(GetLastOutgoing, GlobalIoTimeFixture)
 }
 
 BOOST_AUTO_TEST_SUITE_END() // TestPitAlgorithm
+
+BOOST_AUTO_TEST_SUITE(TestTraceName)
+
+BOOST_AUTO_TEST_CASE(ModernKiteTraceName)
+{
+  Name name("/rv");
+  name.append(ndn::kite::KITE_KEYWORD);
+  name.append("alice");
+  name.append(name::Component::fromNumber(7, tlv::SequenceNumNameComponent));
+  static const uint8_t digest[32]{};
+  name.append(name::Component(tlv::ParametersSha256DigestComponent, digest));
+
+  BOOST_REQUIRE(judgeNameIsTrace(name));
+  BOOST_REQUIRE(extractSeqFromTrace(name));
+  BOOST_REQUIRE(extractDataNameFromTrace(name));
+  BOOST_CHECK_EQUAL(*extractSeqFromTrace(name), 7);
+  BOOST_CHECK_EQUAL(*extractDataNameFromTrace(name), Name("/rv/alice"));
+
+  BOOST_CHECK(!judgeNameIsTrace("/rv/trace/alice/7"));
+  BOOST_CHECK(!judgeNameIsTrace("/rv/alice/file"));
+}
+
+BOOST_AUTO_TEST_SUITE_END() // TestTraceName
+
 BOOST_AUTO_TEST_SUITE_END() // Fw
 
 } // namespace nfd::tests

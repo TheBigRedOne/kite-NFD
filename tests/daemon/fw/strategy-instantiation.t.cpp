@@ -34,6 +34,7 @@
 #include "fw/multicast-strategy.hpp"
 #include "fw/self-learning-strategy.hpp"
 #include "fw/random-strategy.hpp"
+#include "fw/trace-forwarding.hpp"
 
 #include "tests/test-common.hpp"
 
@@ -66,7 +67,8 @@ using Tests = boost::mp11::mp_list<
   Test<BestRouteStrategy, true, 5>,
   Test<MulticastStrategy, true, 5>,
   Test<SelfLearningStrategy, false, 1>,
-  Test<RandomStrategy, false, 1>
+  Test<RandomStrategy, false, 1>,
+  Test<TraceForwardingStrategy, false, 1>
 >;
 
 BOOST_AUTO_TEST_CASE_TEMPLATE(Registration, T, Tests)

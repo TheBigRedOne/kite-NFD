@@ -347,4 +347,13 @@ Strategy::lookupFib(const pit::Entry& pitEntry) const
   return *fibEntry; // only occurs if no delegation finds a FIB nexthop
 }
 
+const tib::Entry&
+Strategy::lookupTib(const pit::Entry& pitEntry) const
+{
+  const Tib& tib = m_forwarder.getTib();
+  const tib::Entry& tibEntry = tib.findLongestPrefixMatch(pitEntry);
+  NFD_LOG_TRACE("lookupTib found=" << tibEntry.getPrefix());
+  return tibEntry;
+}
+
 } // namespace nfd::fw

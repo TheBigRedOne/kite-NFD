@@ -92,6 +92,29 @@ isNextHopEligible(const Face& inFace, const Interest& interest,
                   bool wantUnused = false,
                   time::steady_clock::time_point now = time::steady_clock::time_point::min());
 
+/** \brief Return whether \p name is a KITE Trace Request or Ack name.
+ *
+ *  The modern name format is
+ *  `<rvPrefix> / KITE_KEYWORD / <producerSuffix> / <typed-seq> / <ParametersSha256Digest>`.
+ *  This replaces the 2018 check that the second name component was `"trace"`.
+ */
+bool
+judgeNameIsTrace(const Name& name);
+
+/** \brief Extract the producer prefix from a KITE Trace name.
+ *  \return `<rvPrefix> / <producerSuffix>`, or `std::nullopt` if \p name is not a Trace name.
+ *
+ *  The KITE keyword, typed sequence number, and ParametersSha256Digest are excluded.
+ */
+std::optional<Name>
+extractDataNameFromTrace(const Name& name);
+
+/** \brief Extract the Trace sequence number from a KITE Trace name.
+ *  \return the typed sequence number, or `std::nullopt` if \p name is not a Trace name.
+ */
+std::optional<uint64_t>
+extractSeqFromTrace(const Name& name);
+
 } // namespace nfd::fw
 
 #endif // NFD_DAEMON_FW_ALGORITHM_HPP

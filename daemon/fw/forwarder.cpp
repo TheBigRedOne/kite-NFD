@@ -31,10 +31,9 @@
 #include "strategy.hpp"
 #include "common/global.hpp"
 #include "common/logger.hpp"
-#include "rib/service.hpp"
 #include "table/cleanup.hpp"
 
-#include <ndn-cxx/kite/ack.hpp>
+#include <ndn-cxx/encoding/tlv.hpp>
 #include <ndn-cxx/lp/pit-token.hpp>
 #include <ndn-cxx/lp/tags.hpp>
 
@@ -321,16 +320,24 @@ Forwarder::onIncomingData(const Data& data, const FaceEndpoint& ingress)
     return;
   }
 
-  // Side hook: a Data carrying ContentType_KiteAck installs a reverse-path
-  // RIB entry along every non-local upstream that contributed the matching
-  // KITE Request. The Data then continues through the normal CS / strategy
-  // pipeline so the originating mobile producer also receives the Ack.
-  if (data.getContentType() == tlv::ContentType_KiteAck) {
-    this->onIncomingKiteAck(data, pitMatches);
-  }
+  bool isTrace = fw::judgeNameIsTrace(data.getName()) ||
+                 data.getContentType() == tlv::ContentType_KiteAck;
 
-  // CS insert
-  m_cs.insert(data);
+  // Trace Data must not enter the Content Store, otherwise a later Trace
+  // Request could be satisfied by a CS hit without installing TIB state.
+  if (!isTrace) {
+    m_cs.insert(data);
+  }
+  else {
+    auto now = time::steady_clock::now();
+    for (const auto& pitEntry : pitMatches) {
+      for (const pit::InRecord& inRecord : pitEntry->getInRecords()) {
+        if (inRecord.getExpiry() > now) {
+          this->updateTib(inRecord.getFace(), data, pitEntry->getInterest());
+        }
+      }
+    }
+  }
 
   // when only one PIT entry is matched, trigger strategy: after receive Data
   if (pitMatches.size() == 1) {
@@ -400,55 +407,6 @@ Forwarder::onIncomingData(const Data& data, const FaceEndpoint& ingress)
 }
 
 void
-Forwarder::onIncomingKiteAck(const Data& data, const pit::DataMatchResult& pitMatches)
-{
-  NFD_LOG_DEBUG("onIncomingKiteAck data=" << data.getName());
-
-  std::optional<ndn::kite::Ack> ack;
-  try {
-    ack.emplace(data);
-  }
-  catch (const std::invalid_argument& e) {
-    NFD_LOG_DEBUG("onIncomingKiteAck data=" << data.getName()
-                  << " malformed KITE Ack: " << e.what());
-    return;
-  }
-
-  const auto& pa = ack->getPrefixAnnouncement();
-  if (!pa) {
-    NFD_LOG_DEBUG("onIncomingKiteAck data=" << data.getName()
-                  << " missing PrefixAnnouncement");
-    return;
-  }
-
-  for (const auto& pitEntry : pitMatches) {
-    NFD_LOG_DEBUG("onIncomingKiteAck processing=" << pitEntry->getName());
-
-    // Install a reverse-path RIB entry on every non-local, still-pending
-    // upstream face that contributed the original KITE Request. Posted to
-    // the RIB thread because slAnnounce is only safe to call from there.
-    for (const pit::InRecord& inRecord : pitEntry->getInRecords()) {
-      const Face& inFace = inRecord.getFace();
-      if (inFace.getScope() == ndn::nfd::FACE_SCOPE_LOCAL) {
-        continue;
-      }
-      if (inRecord.getExpiry() <= time::steady_clock::now()) {
-        continue;
-      }
-
-      boost::asio::post(getRibIoService(),
-        [inFaceId = inFace.getId(), pa = *pa] {
-          rib::Service::get().getRibManager().slAnnounce(
-            pa, inFaceId, 5_min,
-            [] (RibManager::SlAnnounceResult res) {
-              NFD_LOG_DEBUG("KITE slAnnounce result=" << res);
-            });
-        });
-    }
-  }
-}
-
-void
 Forwarder::onDataUnsolicited(const Data& data, const FaceEndpoint& ingress)
 {
   ++m_counters.nUnsolicitedData;
@@ -458,8 +416,12 @@ Forwarder::onDataUnsolicited(const Data& data, const FaceEndpoint& ingress)
   NFD_LOG_DEBUG("onDataUnsolicited in=" << ingress << " data=" << data.getName()
                 << " decision=" << decision);
   if (decision == fw::UnsolicitedDataDecision::CACHE) {
-    // CS insert
-    m_cs.insert(data, true);
+    bool isTrace = fw::judgeNameIsTrace(data.getName()) ||
+                   data.getContentType() == tlv::ContentType_KiteAck;
+    if (!isTrace) {
+      // CS insert
+      m_cs.insert(data, true);
+    }
   }
 }
 
@@ -625,6 +587,46 @@ Forwarder::setExpiryTimer(const shared_ptr<pit::Entry>& pitEntry, time::millisec
 
   pitEntry->expiryTimer.cancel();
   pitEntry->expiryTimer = getScheduler().schedule(duration, [=] { onInterestFinalize(pitEntry); });
+}
+
+void
+Forwarder::updateTib(Face& inFace, const Data& data, const Interest& interest)
+{
+  BOOST_ASSERT(fw::judgeNameIsTrace(data.getName()) ||
+               data.getContentType() == tlv::ContentType_KiteAck);
+  NFD_LOG_INFO("forwarder: updating TIB, data=" << data.getName());
+
+  auto seq = fw::extractSeqFromTrace(data.getName());
+  auto dataPrefix = fw::extractDataNameFromTrace(data.getName());
+  if (!seq || !dataPrefix) {
+    NFD_LOG_DEBUG("forwarder: cannot extract Trace fields from " << data.getName());
+    return;
+  }
+
+  NFD_LOG_INFO("forwarder: updating TIB, name=" << *dataPrefix);
+  tib::Entry* entry = m_tib.insert(*dataPrefix).first;
+
+  if (entry->judgeAndUpdateSeq(*seq)) {
+    // only add nexthop and update seq if seq is greater than current one, and only keep one nexthop
+    entry->addNextHop(inFace, 1); // cost = 1, probably useless
+    this->setNexthopTimeoutTimer(entry, inFace, interest);
+  }
+}
+
+void
+Forwarder::setNexthopTimeoutTimer(tib::Entry* tibEntry, const Face& face, const Interest& interest)
+{
+  BOOST_ASSERT(tibEntry != nullptr);
+  // the timeout timer of nexthop corresponding to face will be reset
+
+  tibEntry->setNextHopTimer(face, getScheduler().schedule(interest.getInterestLifetime(),
+      [this, tibEntry, &face] { this->onTibEntryNextHopTimeout(tibEntry, &face); }));
+}
+
+void
+Forwarder::onTibEntryNextHopTimeout(tib::Entry* tibEntry, const Face* face)
+{
+  m_tib.removeNextHop(*tibEntry, *face);
 }
 
 void

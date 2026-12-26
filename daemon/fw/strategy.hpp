@@ -395,6 +395,12 @@ protected: // accessors
   const fib::Entry&
   lookupFib(const pit::Entry& pitEntry) const;
 
+  /**
+   * \brief Performs a TIB longest-prefix match using the PIT entry name.
+   */
+  const tib::Entry&
+  lookupTib(const pit::Entry& pitEntry) const;
+
   MeasurementsAccessor&
   getMeasurements() noexcept
   {

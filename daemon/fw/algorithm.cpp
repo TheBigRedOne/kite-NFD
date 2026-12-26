@@ -27,7 +27,61 @@
 #include "scope-prefix.hpp"
 #include "face/face.hpp"
 
+#include <ndn-cxx/kite/kite-common.hpp>
+
+#include <algorithm>
+
 namespace nfd::fw {
+
+namespace {
+
+struct TraceNameFields
+{
+  Name producerPrefix;
+  uint64_t sequenceNumber;
+};
+
+static std::optional<TraceNameFields>
+extractTraceNameFields(const Name& name)
+{
+  auto it = std::find(name.begin(), name.end(), ndn::kite::KITE_KEYWORD);
+  if (it == name.end() || it == name.begin()) {
+    return std::nullopt;
+  }
+
+  // Modern KITE Request/Ack names are v0.3 signed Interests, so the typed
+  // sequence number immediately precedes the ParametersSha256Digest component.
+  if (name.size() < 2 || name.at(-1).type() != tlv::ParametersSha256DigestComponent) {
+    return std::nullopt;
+  }
+
+  const name::Component& seqComp = name.at(-2);
+  if (seqComp.type() != tlv::SequenceNumNameComponent || !seqComp.isSequenceNumber()) {
+    return std::nullopt;
+  }
+
+  uint64_t sequenceNumber = 0;
+  try {
+    sequenceNumber = seqComp.toSequenceNumber();
+  }
+  catch (const tlv::Error&) {
+    return std::nullopt;
+  }
+
+  const auto keywordPos = static_cast<ssize_t>(it - name.begin());
+  const auto suffixStart = static_cast<size_t>(keywordPos) + 1;
+  const size_t seqPos = name.size() - 2;
+  if (seqPos <= suffixStart) {
+    return std::nullopt;
+  }
+
+  Name producerPrefix = name.getPrefix(keywordPos);
+  producerPrefix.append(name.getSubName(static_cast<ssize_t>(suffixStart),
+                                        seqPos - suffixStart));
+  return TraceNameFields{std::move(producerPrefix), sequenceNumber};
+}
+
+} // namespace
 
 bool
 wouldViolateScope(const Face& inFace, const Interest& interest, const Face& outFace)
@@ -149,6 +203,32 @@ isNextHopEligible(const Face& inFace, const Interest& interest,
     }
   }
   return true;
+}
+
+bool
+judgeNameIsTrace(const Name& name)
+{
+  return extractTraceNameFields(name).has_value();
+}
+
+std::optional<Name>
+extractDataNameFromTrace(const Name& name)
+{
+  auto fields = extractTraceNameFields(name);
+  if (!fields) {
+    return std::nullopt;
+  }
+  return fields->producerPrefix;
+}
+
+std::optional<uint64_t>
+extractSeqFromTrace(const Name& name)
+{
+  auto fields = extractTraceNameFields(name);
+  if (!fields) {
+    return std::nullopt;
+  }
+  return fields->sequenceNumber;
 }
 
 } // namespace nfd::fw
