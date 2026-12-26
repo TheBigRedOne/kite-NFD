@@ -40,6 +40,8 @@
 #include "table/dead-nonce-list.hpp"
 #include "table/network-region-table.hpp"
 
+#include <limits>
+
 namespace nfd {
 
 namespace fw {
@@ -241,6 +243,14 @@ private:
   void
   updateTib(Face& inFace, const Data& data, const Interest& interest);
 
+  /** \brief Retransmit eligible pending Interests toward a new Trace next hop.
+   *
+   *  Invoked from updateTib() after a successful sequence-number update when
+   *  IIR is enabled. Disabled IIR leaves TIB installation unchanged.
+   */
+  void
+  pullPendingInterests(Face& inFace, const Name& dataPrefix);
+
   void
   setNexthopTimeoutTimer(tib::Entry* tibEntry, const Face& face, const Interest& interest);
 
@@ -256,6 +266,12 @@ NFD_PUBLIC_WITH_TESTS_ELSE_PRIVATE:
     /// Initial value of HopLimit that should be added to Interests that don't have one.
     /// A value of zero disables the feature.
     uint8_t defaultHopLimit = 0;
+
+    /// If true, retransmit eligible pending Interests after a newer Trace update.
+    bool kiteIir = false;
+
+    /// Maximum number of pending Interests selected by one IIR invocation.
+    int kiteIirMaxPull = std::numeric_limits<int32_t>::max();
   };
   Config m_config;
 

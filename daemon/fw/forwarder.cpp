@@ -36,6 +36,8 @@
 #include <ndn-cxx/lp/pit-token.hpp>
 #include <ndn-cxx/lp/tags.hpp>
 
+#include <algorithm>
+
 namespace nfd {
 
 NFD_LOG_INIT(Forwarder);
@@ -603,6 +605,78 @@ Forwarder::updateTib(Face& inFace, const Data& data, const Interest& interest)
     // only add nexthop and update seq if seq is greater than current one, and only keep one nexthop
     entry->addNextHop(inFace, 1); // cost = 1, probably useless
     this->setNexthopTimeoutTimer(entry, inFace, interest);
+
+    if (m_config.kiteIir) {
+      this->pullPendingInterests(inFace, *dataPrefix);
+    }
+  }
+}
+
+void
+Forwarder::pullPendingInterests(Face& inFace, const Name& dataPrefix)
+{
+  NFD_LOG_INFO("Pulling... " << dataPrefix);
+
+  std::vector<shared_ptr<pit::Entry>> pendingPulls;
+  int cnt = m_config.kiteIirMaxPull;
+  for (const pit::Entry& pitEntry : m_pit) {
+    if (!dataPrefix.isPrefixOf(pitEntry.getName())) {
+      continue;
+    }
+
+    auto pitPtr = m_pit.find(pitEntry.getInterest());
+    if (pitPtr == nullptr) {
+      continue;
+    }
+
+    // a pitEntry without in-records is satisfied, don't pull
+    // if the new Trace Face is already an in-record or out-record, don't pull
+    if (pitPtr->hasInRecords() &&
+        pitPtr->findInRecord(inFace) == pitPtr->in_end() &&
+        pitPtr->findOutRecord(inFace) == pitPtr->out_end()) {
+      NFD_LOG_INFO("Pull " << pitPtr->getInterest().getName() << " towards " << inFace.getId());
+      pendingPulls.push_back(pitPtr);
+      --cnt;
+    }
+    else {
+      NFD_LOG_INFO("Don't pull " << pitPtr->getInterest().getName() << " towards " << inFace.getId());
+    }
+
+    if (cnt <= 0) {
+      break;
+    }
+  }
+
+  FaceId faceId = inFace.getId();
+  for (size_t i = 0; i < pendingPulls.size() && i < 1000; ++i) {
+    const auto& pitEntry = pendingPulls[i];
+    auto lastExpiring = std::max_element(pitEntry->in_begin(), pitEntry->in_end(),
+                                         [] (const pit::InRecord& a, const pit::InRecord& b) {
+                                           return a.getExpiry() < b.getExpiry();
+                                         });
+    if (lastExpiring == pitEntry->in_end()) {
+      continue;
+    }
+
+    auto lastExpiryFromNow = lastExpiring->getExpiry() - time::steady_clock::now();
+    if (lastExpiryFromNow <= 0_ns) {
+      continue;
+    }
+
+    Interest interest(pitEntry->getInterest());
+    getScheduler().schedule(time::milliseconds(i), [this, faceId, interest] {
+      Face* face = m_faceTable.get(faceId);
+      if (face == nullptr) {
+        return;
+      }
+
+      auto currentPit = m_pit.find(interest);
+      if (currentPit == nullptr || !currentPit->hasInRecords()) {
+        return;
+      }
+
+      face->sendInterest(interest);
+    });
   }
 }
 
@@ -670,6 +744,15 @@ Forwarder::processConfig(const ConfigSection& configSection, bool isDryRun, cons
     const std::string& key = pair.first;
     if (key == "default_hop_limit") {
       config.defaultHopLimit = ConfigFile::parseNumber<uint8_t>(pair, CFG_FORWARDER);
+    }
+    else if (key == "kite_iir") {
+      config.kiteIir = ConfigFile::parseYesNo(pair, CFG_FORWARDER);
+    }
+    else if (key == "kite_iir_max_pull") {
+      config.kiteIirMaxPull = ConfigFile::parseNumber<int>(pair, CFG_FORWARDER);
+      if (config.kiteIirMaxPull <= 0) {
+        NDN_THROW(ConfigFile::Error("Invalid value for option kite_iir_max_pull in section forwarder"));
+      }
     }
     else {
       NDN_THROW(ConfigFile::Error("Unrecognized option " + CFG_FORWARDER + "." + key));

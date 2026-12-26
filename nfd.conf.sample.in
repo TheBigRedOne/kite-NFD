@@ -49,6 +49,16 @@ forwarder
   ; A value of 0 disables adding the HopLimit.
   ; Must be between 0 and 255. The default is 0.
   default_hop_limit 0
+
+  ; Enable KITE Interest In-flight Retransmission (IIR).
+  ; When a newer Trace update is accepted, eligible pending Interests under the
+  ; producer prefix are retransmitted toward the new Trace next hop.
+  ; The default is no.
+  kite_iir no
+
+  ; Maximum number of pending Interests selected by one IIR invocation.
+  ; The default is the maximum value of a signed 32-bit integer.
+  ; kite_iir_max_pull 2147483647
 }
 
 ; The tables section configures the CS, PIT, FIB, Strategy Choice, and Measurements
