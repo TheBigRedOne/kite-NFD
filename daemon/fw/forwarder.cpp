@@ -44,6 +44,14 @@ NFD_LOG_INIT(Forwarder);
 
 const std::string CFG_FORWARDER = "forwarder";
 
+static void
+insertCsWithoutHopCount(Cs& cs, const Data& data, bool isUnsolicited = false)
+{
+  auto cached = make_shared<Data>(data);
+  cached->removeTag<lp::HopCountTag>();
+  cs.insert(*cached, isUnsolicited);
+}
+
 static Name
 getDefaultStrategyName()
 {
@@ -237,6 +245,7 @@ Forwarder::onContentStoreHit(const Interest& interest, const FaceEndpoint& ingre
 
   data.setTag(make_shared<lp::IncomingFaceIdTag>(face::FACEID_CONTENT_STORE));
   data.setTag(interest.getTag<lp::PitToken>());
+  data.setTag(make_shared<lp::HopCountTag>(0));
   // FIXME Should we lookup PIT for other Interests that also match the data?
 
   pitEntry->isSatisfied = true;
@@ -326,7 +335,7 @@ Forwarder::onIncomingData(const Data& data, const FaceEndpoint& ingress)
   // Trace Data must not enter the Content Store, otherwise a later Trace
   // Request could be satisfied by a CS hit without installing TIB state.
   if (!isTrace) {
-    m_cs.insert(data);
+    insertCsWithoutHopCount(m_cs, data);
   }
   else {
     auto now = time::steady_clock::now();
@@ -417,7 +426,7 @@ Forwarder::onDataUnsolicited(const Data& data, const FaceEndpoint& ingress)
                 << " decision=" << decision);
   if (decision == fw::UnsolicitedDataDecision::CACHE) {
     // CS insert
-    m_cs.insert(data, true);
+    insertCsWithoutHopCount(m_cs, data, true);
   }
 }
 

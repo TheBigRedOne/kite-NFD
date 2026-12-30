@@ -24,6 +24,7 @@
  */
 
 #include "generic-link-service.hpp"
+#include "face.hpp"
 
 #include <ndn-cxx/lp/fields.hpp>
 #include <ndn-cxx/lp/pit-token.hpp>
@@ -125,6 +126,11 @@ GenericLinkService::doSendData(const Data& data)
   lp::Packet lpPacket(data.wireEncode());
 
   encodeLpFields(data, lpPacket);
+
+  auto hopCountTag = data.getTag<lp::HopCountTag>();
+  if (hopCountTag != nullptr) {
+    lpPacket.add<lp::HopCountField>(*hopCountTag);
+  }
 
   this->sendNetPacket(std::move(lpPacket), false);
 }
@@ -439,6 +445,19 @@ GenericLinkService::decodeData(const Block& netPkt, const lp::Packet& firstPkt,
 
   if (firstPkt.has<lp::CongestionMarkField>()) {
     data->setTag(make_shared<lp::CongestionMarkTag>(firstPkt.get<lp::CongestionMarkField>()));
+  }
+
+  const bool isLocal = this->getFace() != nullptr &&
+                       this->getFace()->getScope() == ndn::nfd::FACE_SCOPE_LOCAL;
+  if (firstPkt.has<lp::HopCountField>()) {
+    uint64_t hopCount = firstPkt.get<lp::HopCountField>();
+    if (!isLocal) {
+      ++hopCount;
+    }
+    data->setTag(make_shared<lp::HopCountTag>(hopCount));
+  }
+  else if (isLocal) {
+    data->setTag(make_shared<lp::HopCountTag>(0));
   }
 
   if (firstPkt.has<lp::NonDiscoveryField>()) {

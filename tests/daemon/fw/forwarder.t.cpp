@@ -31,6 +31,7 @@
 #include "tests/daemon/face/dummy-face.hpp"
 #include "choose-strategy.hpp"
 #include "dummy-strategy.hpp"
+#include "fw/unsolicited-data-policy.hpp"
 
 #include <ndn-cxx/lp/tags.hpp>
 
@@ -158,6 +159,85 @@ BOOST_AUTO_TEST_CASE(CsHit)
   BOOST_CHECK_EQUAL(counters.nSatisfiedInterests, 1);
   BOOST_CHECK_EQUAL(counters.nUnsatisfiedInterests, 0);
   BOOST_CHECK_EQUAL(counters.nUnsolicitedData, 0);
+}
+
+BOOST_AUTO_TEST_CASE(CsInsertDoesNotKeepHopCount)
+{
+  auto face1 = addFace();
+  auto face2 = addFace();
+
+  Fib& fib = forwarder.getFib();
+  fib::Entry* entry = fib.insert("/A").first;
+  fib.addOrUpdateNextHop(*entry, *face2, 0);
+
+  face1->receiveInterest(*makeInterest("/A/B"));
+  this->advanceClocks(1_ms, 5_ms);
+
+  auto data = makeData("/A/B");
+  data->setTag(make_shared<lp::HopCountTag>(3));
+  face2->receiveData(*data);
+  this->advanceClocks(1_ms, 5_ms);
+
+  BOOST_REQUIRE_EQUAL(face1->sentData.size(), 1);
+  BOOST_REQUIRE(face1->sentData[0].getTag<lp::HopCountTag>() != nullptr);
+  BOOST_CHECK_EQUAL(*face1->sentData[0].getTag<lp::HopCountTag>(), 3);
+  BOOST_REQUIRE(data->getTag<lp::HopCountTag>() != nullptr);
+  BOOST_CHECK_EQUAL(*data->getTag<lp::HopCountTag>(), 3);
+
+  bool found = false;
+  forwarder.getCs().find(Interest(data->getFullName()),
+    [&] (const Interest&, const Data& cached) {
+      found = true;
+      BOOST_CHECK(cached.getTag<lp::HopCountTag>() == nullptr);
+    },
+    [&] (const Interest&) {
+      BOOST_ERROR("expected CS hit");
+    });
+  this->advanceClocks(1_ms, 5_ms);
+  BOOST_CHECK(found);
+}
+
+BOOST_AUTO_TEST_CASE(CsHitResetsHopCount)
+{
+  auto face1 = addFace();
+  auto data = makeData("/A/B");
+  data->setTag(make_shared<lp::HopCountTag>(5));
+  forwarder.getCs().insert(*data);
+
+  face1->receiveInterest(*makeInterest("/A/B"));
+  this->advanceClocks(1_ms, 5_ms);
+
+  BOOST_CHECK_EQUAL(counters.nCsHits, 1);
+  BOOST_REQUIRE_EQUAL(face1->sentData.size(), 1);
+  BOOST_REQUIRE(face1->sentData[0].getTag<lp::HopCountTag>() != nullptr);
+  BOOST_CHECK_EQUAL(*face1->sentData[0].getTag<lp::HopCountTag>(), 0);
+}
+
+BOOST_AUTO_TEST_CASE(UnsolicitedCsInsertDoesNotKeepHopCount)
+{
+  forwarder.setUnsolicitedDataPolicy(make_unique<fw::AdmitAllUnsolicitedDataPolicy>());
+  auto face1 = addFace();
+
+  auto data = makeData("/A/B");
+  data->setTag(make_shared<lp::HopCountTag>(4));
+  face1->receiveData(*data);
+  this->advanceClocks(1_ms, 5_ms);
+
+  BOOST_CHECK_EQUAL(counters.nUnsolicitedData, 1);
+  BOOST_REQUIRE(data->getTag<lp::HopCountTag>() != nullptr);
+  BOOST_CHECK_EQUAL(*data->getTag<lp::HopCountTag>(), 4);
+
+  bool found = false;
+  forwarder.getCs().find(Interest(data->getFullName()),
+    [&] (const Interest&, const Data& cached) {
+      found = true;
+      BOOST_CHECK(cached.getTag<lp::HopCountTag>() == nullptr);
+    },
+    [&] (const Interest&) {
+      BOOST_ERROR("expected CS hit");
+    });
+  this->advanceClocks(1_ms, 5_ms);
+  BOOST_CHECK(found);
 }
 
 BOOST_AUTO_TEST_CASE(InterestWithoutNonce)

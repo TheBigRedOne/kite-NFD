@@ -55,11 +55,12 @@ protected:
   void
   initialize(const GenericLinkService::Options& options,
              ssize_t mtu = MTU_UNLIMITED,
-             ssize_t sendQueueCapacity = QUEUE_UNSUPPORTED)
+             ssize_t sendQueueCapacity = QUEUE_UNSUPPORTED,
+             ndn::nfd::FaceScope scope = ndn::nfd::FACE_SCOPE_NON_LOCAL)
   {
     face = make_unique<Face>(make_unique<GenericLinkService>(options),
                              make_unique<DummyTransport>("dummy://", "dummy://",
-                                                         ndn::nfd::FACE_SCOPE_NON_LOCAL,
+                                                         scope,
                                                          ndn::nfd::FACE_PERSISTENCY_PERSISTENT,
                                                          ndn::nfd::LINK_TYPE_POINT_TO_POINT,
                                                          mtu, sendQueueCapacity));
@@ -1423,6 +1424,78 @@ BOOST_AUTO_TEST_CASE(ReceivePrefixAnnouncementDropNack)
 
   BOOST_CHECK_EQUAL(service->getCounters().nInNetInvalid, 1);
   BOOST_CHECK(receivedNacks.empty());
+}
+
+BOOST_AUTO_TEST_CASE(SendHopCount)
+{
+  auto data = makeData("/hop/count");
+  data->setTag(make_shared<lp::HopCountTag>(2));
+  face->sendData(*data);
+
+  BOOST_REQUIRE_EQUAL(transport->sentPackets.size(), 1);
+  lp::Packet sent(transport->sentPackets.back());
+  BOOST_REQUIRE(sent.has<lp::HopCountField>());
+  BOOST_CHECK_EQUAL(sent.get<lp::HopCountField>(), 2);
+}
+
+BOOST_AUTO_TEST_CASE(SendHopCountAbsent)
+{
+  auto data = makeData("/hop/count");
+  face->sendData(*data);
+
+  BOOST_REQUIRE_EQUAL(transport->sentPackets.size(), 1);
+  lp::Packet sent(transport->sentPackets.back());
+  BOOST_CHECK(!sent.has<lp::HopCountField>());
+}
+
+BOOST_AUTO_TEST_CASE(ReceiveHopCountNonLocal)
+{
+  auto data = makeData("/hop/count");
+  lp::Packet packet(data->wireEncode());
+  packet.set<lp::HopCountField>(1);
+  transport->receivePacket(packet.wireEncode());
+
+  BOOST_REQUIRE_EQUAL(receivedData.size(), 1);
+  auto tag = receivedData.back().getTag<lp::HopCountTag>();
+  BOOST_REQUIRE(tag != nullptr);
+  BOOST_CHECK_EQUAL(*tag, 2);
+}
+
+BOOST_AUTO_TEST_CASE(ReceiveHopCountNonLocalMissing)
+{
+  auto data = makeData("/hop/count");
+  transport->receivePacket(data->wireEncode());
+
+  BOOST_REQUIRE_EQUAL(receivedData.size(), 1);
+  BOOST_CHECK(receivedData.back().getTag<lp::HopCountTag>() == nullptr);
+}
+
+BOOST_AUTO_TEST_CASE(ReceiveHopCountLocalPresent)
+{
+  initialize({}, MTU_UNLIMITED, QUEUE_UNSUPPORTED, ndn::nfd::FACE_SCOPE_LOCAL);
+
+  auto data = makeData("/hop/count");
+  lp::Packet packet(data->wireEncode());
+  packet.set<lp::HopCountField>(2);
+  transport->receivePacket(packet.wireEncode());
+
+  BOOST_REQUIRE_EQUAL(receivedData.size(), 1);
+  auto tag = receivedData.back().getTag<lp::HopCountTag>();
+  BOOST_REQUIRE(tag != nullptr);
+  BOOST_CHECK_EQUAL(*tag, 2);
+}
+
+BOOST_AUTO_TEST_CASE(ReceiveHopCountLocalMissing)
+{
+  initialize({}, MTU_UNLIMITED, QUEUE_UNSUPPORTED, ndn::nfd::FACE_SCOPE_LOCAL);
+
+  auto data = makeData("/hop/count");
+  transport->receivePacket(data->wireEncode());
+
+  BOOST_REQUIRE_EQUAL(receivedData.size(), 1);
+  auto tag = receivedData.back().getTag<lp::HopCountTag>();
+  BOOST_REQUIRE(tag != nullptr);
+  BOOST_CHECK_EQUAL(*tag, 0);
 }
 
 BOOST_AUTO_TEST_SUITE_END() // LpFields
